@@ -1,0 +1,44 @@
+name: Keepalive
+
+# GitHub deaktiviert geplante Workflows (hier: pages.yml) automatisch, wenn 60 Tage lang
+# keine Repository-Aktivität (Commits/Pushes) stattgefunden hat – reine Actions-Läufe oder
+# Pages-Deployments zählen dafür nicht. Dieser Workflow läuft selbst einmal im Monat und
+# erzeugt dabei einen minimalen Commit, damit diese 60-Tage-Frist nie erreicht wird.
+#
+# Zusätzliche Absicherung: falls ein geplanter Workflow trotzdem einmal als "disabled_inactivity"
+# markiert sein sollte, wird er hier automatisch wieder aktiviert.
+
+on:
+  schedule:
+    - cron: '13 5 1 * *'
+    # einmal im Monat, deutlich unter der 60-Tage-Grenze
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Minimalen Commit erzeugen (Repository-Aktivität)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mkdir -p .github
+          echo "Letzter Keepalive-Lauf (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)" > .github/keepalive.txt
+          git add .github/keepalive.txt
+          git commit -m "chore: keepalive (verhindert automatische Deaktivierung geplanter Workflows)"
+          git push
+
+      - name: Geplante Workflows notfalls wieder aktivieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api repos/${{ github.repository }}/actions/workflows --jq '.workflows[] | select(.state=="disabled_inactivity") | .id'); do
+            echo "Aktiviere Workflow $id erneut"
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$id/enable"
+          done
